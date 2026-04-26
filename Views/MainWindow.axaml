@@ -60,12 +60,17 @@
         <Border Grid.Row="0" Background="#0F172A" Padding="15,10" BoxShadow="0 4 10 0 #40000000">
             <Grid ColumnDefinitions="Auto, *, Auto">
                 
-                <Button Grid.Column="0" Classes="ToolbarBtn" Click="OpenFolder_Click">
-                    <StackPanel Orientation="Horizontal" Spacing="8">
-                        <i:Icon Value="fa-solid fa-folder-open" FontSize="16"/>
-                        <TextBlock Text="Open Folder" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
+                <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="5">
+                    <Button Classes="ToolbarBtn" Click="OpenFolder_Click">
+                        <StackPanel Orientation="Horizontal" Spacing="8">
+                            <i:Icon Value="fa-solid fa-folder-open" FontSize="16"/>
+                            <TextBlock Text="Open Folder" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <Button Classes="ToolbarBtn" Command="{Binding UndoCommand}" IsEnabled="{Binding CanUndo}" ToolTip.Tip="Undo last move">
+                        <i:Icon Value="fa-solid fa-rotate-left" FontSize="16"/>
+                    </Button>
+                </StackPanel>
 
                 <TextBlock Grid.Column="1" Text="{Binding CurrentDirectory}" 
                            VerticalAlignment="Center" Margin="15,0" 
@@ -75,7 +80,7 @@
                 <ItemsControl Grid.Column="2" ItemsSource="{Binding QuickSortConfigs}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
-                            <StackPanel Orientation="Horizontal" Spacing="5"/>
+                            <WrapPanel Orientation="Horizontal" />
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                     <ItemsControl.ItemTemplate>
@@ -194,6 +199,28 @@ To enable quick-sorting categories, please create a file named 'settings.json' i
                             <Button Content="Create Sample File" Command="{Binding CreateSampleConfigCommand}" 
                                     Background="#059669" Foreground="White" CornerRadius="8" Padding="12,8" FontWeight="SemiBold"/>
                             <Button Content="Got it" Command="{Binding DismissConfigWarningCommand}" Classes="ToolbarBtn" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Border>
+            
+            <!-- Overlay File Conflict Warning -->
+            <Border IsVisible="{Binding ShowConflictDialog}" 
+                    Background="#B3000000" 
+                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ZIndex="100">
+                <Border Background="#1E293B" Padding="30" CornerRadius="12" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="500">
+                    <StackPanel Spacing="15">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <i:Icon Value="fa-solid fa-triangle-exclamation" FontSize="20" Foreground="#EF4444" VerticalAlignment="Center"/>
+                            <TextBlock Text="File Conflict Detected" FontSize="20" FontWeight="Bold" Foreground="#EF4444" VerticalAlignment="Center" />
+                        </StackPanel>
+                        
+                        <TextBlock Text="{Binding ConflictMessage}" TextWrapping="Wrap" Foreground="#E2E8F0" FontFamily="Consolas" />
+                        
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10" Margin="0,10,0,0">
+                            <Button Content="Keep Both" Command="{Binding ResolveConflictCommand}" CommandParameter="KeepBoth" Classes="ToolbarBtn" Background="#0EA5E9" />
+                            <Button Content="Overwrite" Command="{Binding ResolveConflictCommand}" CommandParameter="Overwrite" Classes="ToolbarBtn" Background="#EF4444" />
+                            <Button Content="Cancel" Command="{Binding ResolveConflictCommand}" CommandParameter="Cancel" Classes="ToolbarBtn" />
                         </StackPanel>
                     </StackPanel>
                 </Border>

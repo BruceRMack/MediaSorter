@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using MediaSorter.Models;
 using MediaSorter.Services;
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
@@ -59,6 +60,62 @@ public partial class MainWindowViewModel : ViewModelBase
 
     [ObservableProperty]
     private string _currentTextContent = string.Empty;
+
+    private readonly Stack<MoveRecord> _undoStack = new();
+    public bool CanUndo => _undoStack.Count > 0;
+
+    [ObservableProperty]
+    private bool _showConflictDialog;
+
+    [ObservableProperty]
+    private string _conflictMessage = string.Empty;
+
+    private TaskCompletionSource<ConflictResolution>? _conflictTcs;
+
+    [RelayCommand]
+    private void ResolveConflict(string resolutionStr)
+    {
+        if (Enum.TryParse<ConflictResolution>(resolutionStr, out var resolution))
+        {
+            ShowConflictDialog = false;
+            _conflictTcs?.TrySetResult(resolution);
+        }
+    }
+
+    [RelayCommand]
+    private async Task UndoAsync()
+    {
+        if (_undoStack.Count == 0) return;
+        var record = _undoStack.Pop();
+
+        try
+        {
+            if (File.Exists(record.DestinationPath))
+            {
+                File.Move(record.DestinationPath, record.OriginalPath, overwrite: true);
+
+                int insertPos = Math.Min(record.OriginalIndex, MediaItems.Count);
+                if (insertPos < 0) insertPos = 0;
+                
+                MediaItems.Insert(insertPos, record.Item);
+
+                CurrentMediaIndex = insertPos;
+                CurrentMedia = MediaItems[CurrentMediaIndex];
+
+                OnPropertyChanged(nameof(MediaCountText));
+                OnPropertyChanged(nameof(HasMedia));
+                OnPropertyChanged(nameof(ShowNoMediaWatermark));
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error undoing move: {ex.Message}");
+        }
+        finally
+        {
+            OnPropertyChanged(nameof(CanUndo));
+        }
+    }
 
     [ObservableProperty]
     private bool _showConfigWarning;
@@ -138,6 +195,8 @@ public partial class MainWindowViewModel : ViewModelBase
     public async Task LoadDirectoryAsync(string directoryPath)
     {
         CurrentDirectory = directoryPath;
+        _undoStack.Clear();
+        OnPropertyChanged(nameof(CanUndo));
 
         // Load configs
         var configResult = await ConfigService.LoadConfigAsync(directoryPath);
@@ -212,6 +271,8 @@ public partial class MainWindowViewModel : ViewModelBase
     private async Task MoveMedia(CategorySortConfig config)
     {
         if (CurrentMedia == null) return;
+        var currentItem = CurrentMedia;
+        var currentIndex = CurrentMediaIndex;
 
         try
         {
@@ -229,6 +290,41 @@ public partial class MainWindowViewModel : ViewModelBase
             var fileName = Path.GetFileName(sourcePath);
             var destPath = Path.Combine(targetDir, fileName);
 
+            // Conflict check
+            if (File.Exists(destPath))
+            {
+                var sourceInfo = new FileInfo(sourcePath);
+                var destInfo = new FileInfo(destPath);
+                
+                ConflictMessage = $"Destination already has a file named '{fileName}'.\n\n" +
+                                  $"Source: {sourceInfo.Length/1024} KB, Modified: {sourceInfo.LastWriteTime}\n" +
+                                  $"Destination: {destInfo.Length/1024} KB, Modified: {destInfo.LastWriteTime}";
+
+                _conflictTcs = new TaskCompletionSource<ConflictResolution>();
+                ShowConflictDialog = true;
+                
+                var resolution = await _conflictTcs.Task;
+                if (resolution == ConflictResolution.Cancel)
+                {
+                    return; // abort move
+                }
+                else if (resolution == ConflictResolution.KeepBoth)
+                {
+                    string nameOnly = Path.GetFileNameWithoutExtension(fileName);
+                    string ext = Path.GetExtension(fileName);
+                    int counter = 1;
+                    do
+                    {
+                        destPath = Path.Combine(targetDir, $"{nameOnly} - Copy ({counter}){ext}");
+                        counter++;
+                    } while (File.Exists(destPath));
+                }
+                else if (resolution == ConflictResolution.Overwrite)
+                {
+                    File.Delete(destPath);
+                }
+            }
+
             // Release file locks if a video is playing
             if (CurrentMedia.Type == MediaSorter.Models.MediaType.Video)
             {
@@ -238,6 +334,16 @@ public partial class MainWindowViewModel : ViewModelBase
 
             // Move the file
             File.Move(sourcePath, destPath, overwrite: false);
+
+            // Record undo
+            _undoStack.Push(new MoveRecord 
+            {
+                OriginalPath = sourcePath,
+                DestinationPath = destPath,
+                OriginalIndex = currentIndex,
+                Item = currentItem
+            });
+            OnPropertyChanged(nameof(CanUndo));
 
             // Remove from list and select next
             var indexToRemove = CurrentMediaIndex;
@@ -251,7 +357,6 @@ public partial class MainWindowViewModel : ViewModelBase
                 }
             }
 
-            var itemToRemove = MediaItems[indexToRemove];
             MediaItems.RemoveAt(indexToRemove);
 
             if (MediaItems.Count > 0)
