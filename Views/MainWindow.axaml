@@ -1,0 +1,193 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:MediaSorter.ViewModels"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:i="https://github.com/projektanker/icons.avalonia"
+        xmlns:vlc="clr-namespace:LibVLCSharp.Avalonia;assembly=LibVLCSharp.Avalonia"
+        xmlns:converters="using:MediaSorter.Converters"
+        mc:Ignorable="d" d:DesignWidth="1100" d:DesignHeight="700"
+        x:Class="MediaSorter.Views.MainWindow"
+        x:DataType="vm:MainWindowViewModel"
+        Icon="/Assets/avalonia-logo.ico"
+        Title="MediaSorter"
+        Background="#0B0F19"
+        Foreground="#E2E8F0"
+        WindowStartupLocation="CenterScreen">
+
+    <Window.Resources>
+        <converters:FilePathToBitmapConverter x:Key="BitmapConverter"/>
+    </Window.Resources>
+
+    <Window.Styles>
+        <Style Selector="Button.NavBtn">
+            <Setter Property="Background" Value="#33000000"/>
+            <Setter Property="Foreground" Value="White"/>
+            <Setter Property="CornerRadius" Value="30"/>
+            <Setter Property="Padding" Value="15"/>
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="Background" Duration="0:0:0.2"/>
+                    <TransformOperationsTransition Property="RenderTransform" Duration="0:0:0.2"/>
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Button.NavBtn:hover">
+            <Setter Property="Background" Value="#66000000"/>
+            <Setter Property="RenderTransform" Value="scale(1.1)"/>
+        </Style>
+        <Style Selector="Button.ToolbarBtn">
+            <Setter Property="Background" Value="#1E293B"/>
+            <Setter Property="Foreground" Value="#F8FAFC"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="12,8"/>
+            <Setter Property="Margin" Value="4"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Transitions">
+                <Transitions>
+                    <BrushTransition Property="Background" Duration="0:0:0.2"/>
+                </Transitions>
+            </Setter>
+        </Style>
+        <Style Selector="Button.ToolbarBtn:hover">
+            <Setter Property="Background" Value="#334155"/>
+        </Style>
+    </Window.Styles>
+
+    <Grid RowDefinitions="Auto,*">
+        
+        <!-- Top Toolbar -->
+        <Border Grid.Row="0" Background="#0F172A" Padding="15,10" BoxShadow="0 4 10 0 #40000000">
+            <Grid ColumnDefinitions="Auto, *, Auto">
+                
+                <Button Grid.Column="0" Classes="ToolbarBtn" Click="OpenFolder_Click">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <i:Icon Value="fa-solid fa-folder-open" FontSize="16"/>
+                        <TextBlock Text="Open Folder" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
+                <TextBlock Grid.Column="1" Text="{Binding CurrentDirectory}" 
+                           VerticalAlignment="Center" Margin="15,0" 
+                           Foreground="#94A3B8" FontSize="12" TextTrimming="CharacterEllipsis"/>
+
+                <!-- Dynamic Quick Sort Buttons -->
+                <ItemsControl Grid.Column="2" ItemsSource="{Binding QuickSortConfigs}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <StackPanel Orientation="Horizontal" Spacing="5"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Button Classes="ToolbarBtn" 
+                                    Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).MoveMediaCommand}" 
+                                    CommandParameter="{Binding}">
+                                <StackPanel Orientation="Horizontal" Spacing="8">
+                                    <i:Icon Value="{Binding Icon}" FontSize="16" />
+                                    <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
+                                </StackPanel>
+                            </Button>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </Grid>
+        </Border>
+
+        <!-- Main Content Area -->
+        <Grid Grid.Row="1">
+            
+            <!-- Media Presenters -->
+            <Image Source="{Binding CurrentMedia.FilePath, Converter={StaticResource BitmapConverter}}"
+                   IsVisible="{Binding IsImage}"
+                   Stretch="Uniform" 
+                   Margin="20" />
+                   
+            <vlc:VideoView MediaPlayer="{Binding MediaPlayer}" 
+                           IsVisible="{Binding IsVideo}" 
+                           HorizontalAlignment="Stretch" 
+                           VerticalAlignment="Stretch" 
+                           Margin="20"/>
+
+            <!-- Empty State -->
+            <StackPanel IsVisible="{Binding ShowNoMediaWatermark}" 
+                        HorizontalAlignment="Center" 
+                        VerticalAlignment="Center" 
+                        Spacing="20">
+                <i:Icon Value="fa-solid fa-photo-film" FontSize="60" Foreground="#334155"/>
+                <TextBlock Text="No media selected or empty folder" 
+                           FontSize="18" Foreground="#64748B"/>
+            </StackPanel>
+
+            <!-- Navigation Controls Overlay -->
+            <Grid IsVisible="{Binding HasMedia}" 
+                  Margin="20" 
+                  ColumnDefinitions="Auto, *, Auto"
+                  RowDefinitions="*, Auto">
+                  
+                <!-- Left Nav -->
+                <Button Grid.Column="0" Grid.Row="0"
+                        Classes="NavBtn"
+                        Command="{Binding PreviousCommand}"
+                        VerticalAlignment="Center" Width="60" Height="60">
+                    <i:Icon Value="fa-solid fa-chevron-left" FontSize="24"/>
+                </Button>
+
+                <!-- Right Nav -->
+                <Button Grid.Column="2" Grid.Row="0"
+                        Classes="NavBtn"
+                        Command="{Binding NextCommand}"
+                        VerticalAlignment="Center" Width="60" Height="60">
+                    <i:Icon Value="fa-solid fa-chevron-right" FontSize="24"/>
+                </Button>
+
+                <!-- Media Count Indicator -->
+                <Border Grid.Row="1" Grid.Column="1" 
+                        Background="#B30F172A" 
+                        HorizontalAlignment="Center" 
+                        CornerRadius="15" 
+                        Padding="15,8" 
+                        Margin="0,0,0,20">
+                    <TextBlock Text="{Binding MediaCountText}" 
+                               FontWeight="Medium" 
+                               Foreground="#E2E8F0"/>
+                </Border>
+            </Grid>
+            
+            <!-- Overlay Config Warning -->
+            <Border IsVisible="{Binding ShowConfigWarning}" 
+                    Background="#B3000000" 
+                    HorizontalAlignment="Stretch" VerticalAlignment="Stretch" ZIndex="100">
+                <Border Background="#1E293B" Padding="30" CornerRadius="12" HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="500">
+                    <StackPanel Spacing="15">
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <i:Icon Value="fa-solid fa-triangle-exclamation" FontSize="20" Foreground="#FACC15" VerticalAlignment="Center"/>
+                            <TextBlock Text="Missing settings.json" FontSize="20" FontWeight="Bold" Foreground="#FACC15" VerticalAlignment="Center" />
+                        </StackPanel>
+                        
+                        <TextBlock TextWrapping="Wrap" Foreground="#E2E8F0">
+To enable quick-sorting categories, please create a file named 'settings.json' in this folder using the following format:
+                        </TextBlock>
+                        
+                        <Border Background="#0F172A" Padding="15" CornerRadius="6" BorderBrush="#334155" BorderThickness="1">
+                            <TextBlock FontFamily="Consolas" Foreground="#A7F3D0" TextWrapping="Wrap" xml:space="preserve">[
+  {
+    "name": "Keep",
+    "icon": "fa-solid fa-check",
+    "targetFolder": "Keep"
+  }
+]</TextBlock>
+                        </Border>
+                        
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="10">
+                            <Button Content="Create Sample File" Command="{Binding CreateSampleConfigCommand}" 
+                                    Background="#059669" Foreground="White" CornerRadius="8" Padding="12,8" FontWeight="SemiBold"/>
+                            <Button Content="Got it" Command="{Binding DismissConfigWarningCommand}" Classes="ToolbarBtn" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+            </Border>
+            
+        </Grid>
+    </Grid>
+</Window>

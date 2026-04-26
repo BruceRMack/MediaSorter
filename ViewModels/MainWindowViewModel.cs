@@ -1,0 +1,260 @@
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using MediaSorter.Models;
+using MediaSorter.Services;
+using System;
+using System.Collections.ObjectModel;
+using System.IO;
+using System.Linq;
+using System.Threading.Tasks;
+
+using LibVLCSharp.Shared;
+
+namespace MediaSorter.ViewModels;
+
+public partial class MainWindowViewModel : ViewModelBase
+{
+    private LibVLC? _libVLC;
+    
+    public MediaPlayer? MediaPlayer { get; }
+
+    public MainWindowViewModel()
+    {
+        try
+        {
+            _libVLC = new LibVLC();
+            MediaPlayer = new MediaPlayer(_libVLC);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Failed to instantiate LibVLC: {ex}");
+        }
+    }
+
+    [ObservableProperty]
+    private string _currentDirectory = string.Empty;
+
+    [ObservableProperty]
+    private ObservableCollection<CategorySortConfig> _quickSortConfigs = new();
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMedia))]
+    [NotifyPropertyChangedFor(nameof(ShowNoMediaWatermark))]
+    [NotifyPropertyChangedFor(nameof(MediaCountText))]
+    private ObservableCollection<MediaItem> _mediaItems = new();
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasMedia))]
+    [NotifyPropertyChangedFor(nameof(ShowNoMediaWatermark))]
+    [NotifyPropertyChangedFor(nameof(MediaCountText))]
+    private int _currentMediaIndex = -1;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsImage))]
+    [NotifyPropertyChangedFor(nameof(IsVideo))]
+    [NotifyPropertyChangedFor(nameof(HasMedia))]
+    [NotifyPropertyChangedFor(nameof(ShowNoMediaWatermark))]
+    private MediaItem? _currentMedia;
+
+    [ObservableProperty]
+    private bool _showConfigWarning;
+
+    [RelayCommand]
+    private void DismissConfigWarning()
+    {
+        ShowConfigWarning = false;
+    }
+
+    [RelayCommand]
+    private async Task CreateSampleConfigAsync()
+    {
+        if (string.IsNullOrEmpty(CurrentDirectory) || !Directory.Exists(CurrentDirectory)) return;
+
+        var sampleJson = @"[
+  {
+    ""name"": ""Keep"",
+    ""icon"": ""fa-solid fa-check"",
+    ""targetFolder"": ""Keep""
+  }
+]";
+        var configPath = Path.Combine(CurrentDirectory, "settings.json");
+        try
+        {
+            await File.WriteAllTextAsync(configPath, sampleJson);
+            
+            // Reload configs to immediately show the buttons
+            var configResult = await ConfigService.LoadConfigAsync(CurrentDirectory);
+            QuickSortConfigs.Clear();
+            foreach (var c in configResult.Configs) QuickSortConfigs.Add(c);
+            
+            ShowConfigWarning = false;
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error creating sample config: {ex.Message}");
+        }
+    }
+
+    public bool HasMedia => MediaItems.Count > 0 && CurrentMedia != null;
+    public bool ShowNoMediaWatermark => !HasMedia;
+    public bool IsImage => CurrentMedia?.Type == MediaSorter.Models.MediaType.Image;
+    public bool IsVideo => CurrentMedia?.Type == MediaSorter.Models.MediaType.Video;
+    public string MediaCountText => MediaItems.Count == 0 ? "No media found" : $"{CurrentMediaIndex + 1} of {MediaItems.Count}";
+
+    partial void OnCurrentMediaChanged(MediaItem? value)
+    {
+        if (_libVLC == null || MediaPlayer == null) return;
+
+        if (value?.Type == MediaSorter.Models.MediaType.Video)
+        {
+            var media = new Media(_libVLC, new Uri(value.FilePath));
+            MediaPlayer.Play(media);
+        }
+        else
+        {
+            MediaPlayer.Stop();
+        }
+    }
+
+    public async Task LoadDirectoryAsync(string directoryPath)
+    {
+        CurrentDirectory = directoryPath;
+
+        // Load configs
+        var configResult = await ConfigService.LoadConfigAsync(directoryPath);
+        QuickSortConfigs.Clear();
+        foreach (var c in configResult.Configs) QuickSortConfigs.Add(c);
+
+        ShowConfigWarning = configResult.MissingConfig;
+
+        LoadMediaItems();
+    }
+
+    private void LoadMediaItems()
+    {
+        MediaItems.Clear();
+        if (string.IsNullOrEmpty(CurrentDirectory) || !Directory.Exists(CurrentDirectory)) return;
+
+        var allowedExtensions = new[] { ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".mp4", ".mkv", ".avi", ".webm", ".mov" };
+        var imageExtensions = new[] { ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp" };
+        
+        var files = Directory.GetFiles(CurrentDirectory)
+            .Where(f => allowedExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()))
+            .OrderBy(f => f)
+            .ToList();
+
+        foreach (var file in files)
+        {
+            var ext = Path.GetExtension(file).ToLowerInvariant();
+            var type = imageExtensions.Contains(ext) ? MediaSorter.Models.MediaType.Image : MediaSorter.Models.MediaType.Video;
+            MediaItems.Add(new MediaItem { FilePath = file, Type = type });
+        }
+
+        if (MediaItems.Count > 0)
+        {
+            CurrentMediaIndex = 0;
+            CurrentMedia = MediaItems[CurrentMediaIndex];
+        }
+        else
+        {
+            CurrentMediaIndex = -1;
+            CurrentMedia = null;
+        }
+
+        OnPropertyChanged(nameof(HasMedia));
+        OnPropertyChanged(nameof(ShowNoMediaWatermark));
+    }
+
+    [RelayCommand]
+    private void Next()
+    {
+        if (MediaItems.Count == 0) return;
+        if (CurrentMediaIndex < MediaItems.Count - 1)
+        {
+            CurrentMediaIndex++;
+            CurrentMedia = MediaItems[CurrentMediaIndex];
+        }
+    }
+
+    [RelayCommand]
+    private void Previous()
+    {
+        if (MediaItems.Count == 0) return;
+        if (CurrentMediaIndex > 0)
+        {
+            CurrentMediaIndex--;
+            CurrentMedia = MediaItems[CurrentMediaIndex];
+        }
+    }
+
+    [RelayCommand]
+    private async Task MoveMedia(CategorySortConfig config)
+    {
+        if (CurrentMedia == null) return;
+
+        try
+        {
+            var sourcePath = CurrentMedia.FilePath;
+            // TargetFolder can be an absolute path or relative to CurrentDirectory
+            var targetDir = Path.IsPathRooted(config.TargetFolder) 
+                ? config.TargetFolder 
+                : Path.Combine(CurrentDirectory, config.TargetFolder);
+
+            if (!Directory.Exists(targetDir))
+            {
+                Directory.CreateDirectory(targetDir);
+            }
+
+            var fileName = Path.GetFileName(sourcePath);
+            var destPath = Path.Combine(targetDir, fileName);
+
+            // Release file locks if a video is playing
+            if (CurrentMedia.Type == MediaSorter.Models.MediaType.Video)
+            {
+                MediaPlayer?.Stop();
+                await Task.Delay(150); // Small margin to allow the native library to release the file handle
+            }
+
+            // Move the file
+            File.Move(sourcePath, destPath, overwrite: false);
+
+            // Remove from list and select next
+            var indexToRemove = CurrentMediaIndex;
+            
+            // Advance to next before removing, to keep continuous view
+            if (MediaItems.Count > 1)
+            {
+                if (CurrentMediaIndex == MediaItems.Count - 1)
+                {
+                    CurrentMediaIndex--;
+                }
+            }
+
+            var itemToRemove = MediaItems[indexToRemove];
+            MediaItems.RemoveAt(indexToRemove);
+
+            if (MediaItems.Count > 0)
+            {
+                // Ensure index is valid
+                if (CurrentMediaIndex >= MediaItems.Count)
+                    CurrentMediaIndex = MediaItems.Count - 1;
+
+                CurrentMedia = MediaItems[CurrentMediaIndex];
+            }
+            else
+            {
+                CurrentMedia = null;
+                CurrentMediaIndex = -1;
+            }
+            
+            // Trigger UI update
+            OnPropertyChanged(nameof(MediaCountText));
+            OnPropertyChanged(nameof(HasMedia));
+            OnPropertyChanged(nameof(ShowNoMediaWatermark));
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine($"Error moving file: {ex.Message}");
+        }
+    }
+}
