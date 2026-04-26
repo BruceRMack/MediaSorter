@@ -52,9 +52,13 @@ public partial class MainWindowViewModel : ViewModelBase
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsImage))]
     [NotifyPropertyChangedFor(nameof(IsVideo))]
+    [NotifyPropertyChangedFor(nameof(IsText))]
     [NotifyPropertyChangedFor(nameof(HasMedia))]
     [NotifyPropertyChangedFor(nameof(ShowNoMediaWatermark))]
     private MediaItem? _currentMedia;
+
+    [ObservableProperty]
+    private string _currentTextContent = string.Empty;
 
     [ObservableProperty]
     private bool _showConfigWarning;
@@ -73,8 +77,11 @@ public partial class MainWindowViewModel : ViewModelBase
         var sampleJson = @"[
   {
     ""name"": ""Keep"",
-    ""icon"": ""fa-solid fa-check"",
     ""targetFolder"": ""Keep""
+  },
+  {
+    ""name"": ""Review"",
+    ""targetFolder"": ""Review""
   }
 ]";
         var configPath = Path.Combine(CurrentDirectory, "settings.json");
@@ -99,20 +106,32 @@ public partial class MainWindowViewModel : ViewModelBase
     public bool ShowNoMediaWatermark => !HasMedia;
     public bool IsImage => CurrentMedia?.Type == MediaSorter.Models.MediaType.Image;
     public bool IsVideo => CurrentMedia?.Type == MediaSorter.Models.MediaType.Video;
+    public bool IsText => CurrentMedia?.Type == MediaSorter.Models.MediaType.Text;
     public string MediaCountText => MediaItems.Count == 0 ? "No media found" : $"{CurrentMediaIndex + 1} of {MediaItems.Count}";
 
     partial void OnCurrentMediaChanged(MediaItem? value)
     {
         if (_libVLC == null || MediaPlayer == null) return;
+        
+        MediaPlayer.Stop();
+        CurrentTextContent = string.Empty;
 
         if (value?.Type == MediaSorter.Models.MediaType.Video)
         {
             var media = new Media(_libVLC, new Uri(value.FilePath));
             MediaPlayer.Play(media);
         }
-        else
+        else if (value?.Type == MediaSorter.Models.MediaType.Text)
         {
-            MediaPlayer.Stop();
+            try
+            {
+                var lines = File.ReadLines(value.FilePath).Take(150);
+                CurrentTextContent = string.Join(Environment.NewLine, lines);
+            }
+            catch (Exception ex)
+            {
+                CurrentTextContent = $"Error reading text file: {ex.Message}";
+            }
         }
     }
 
@@ -135,8 +154,9 @@ public partial class MainWindowViewModel : ViewModelBase
         MediaItems.Clear();
         if (string.IsNullOrEmpty(CurrentDirectory) || !Directory.Exists(CurrentDirectory)) return;
 
-        var allowedExtensions = new[] { ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".mp4", ".mkv", ".avi", ".webm", ".mov" };
+        var allowedExtensions = new[] { ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".mp4", ".mkv", ".avi", ".webm", ".mov", ".txt" };
         var imageExtensions = new[] { ".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp" };
+        var txtExtensions = new[] { ".txt" };
         
         var files = Directory.GetFiles(CurrentDirectory)
             .Where(f => allowedExtensions.Contains(Path.GetExtension(f).ToLowerInvariant()))
@@ -146,7 +166,8 @@ public partial class MainWindowViewModel : ViewModelBase
         foreach (var file in files)
         {
             var ext = Path.GetExtension(file).ToLowerInvariant();
-            var type = imageExtensions.Contains(ext) ? MediaSorter.Models.MediaType.Image : MediaSorter.Models.MediaType.Video;
+            var type = txtExtensions.Contains(ext) ? MediaSorter.Models.MediaType.Text : 
+                       (imageExtensions.Contains(ext) ? MediaSorter.Models.MediaType.Image : MediaSorter.Models.MediaType.Video);
             MediaItems.Add(new MediaItem { FilePath = file, Type = type });
         }
 

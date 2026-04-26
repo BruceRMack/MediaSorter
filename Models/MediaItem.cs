@@ -4,6 +4,7 @@ public enum MediaType
 {
     Image,
     Video,
+    Text,
     Unsupported
 }
 

@@ -83,8 +83,8 @@
                             <Button Classes="ToolbarBtn" 
                                     Command="{Binding $parent[Window].((vm:MainWindowViewModel)DataContext).MoveMediaCommand}" 
                                     CommandParameter="{Binding}">
-                                <StackPanel Orientation="Horizontal" Spacing="8">
-                                    <i:Icon Value="{Binding Icon}" FontSize="16" />
+                                <StackPanel Orientation="Horizontal">
+                                    <i:Icon Value="{Binding Icon}" FontSize="16" IsVisible="{Binding HasIcon}" Margin="0,0,6,0"/>
                                     <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
                                 </StackPanel>
                             </Button>
@@ -108,6 +108,14 @@
                            HorizontalAlignment="Stretch" 
                            VerticalAlignment="Stretch" 
                            Margin="20"/>
+
+            <ScrollViewer IsVisible="{Binding IsText}" Margin="40">
+                <TextBlock Text="{Binding CurrentTextContent}" 
+                           FontFamily="Consolas" 
+                           FontSize="14" 
+                           Foreground="#E2E8F0" 
+                           TextWrapping="Wrap" />
+            </ScrollViewer>
 
             <!-- Empty State -->
             <StackPanel IsVisible="{Binding ShowNoMediaWatermark}" 
@@ -173,8 +181,11 @@ To enable quick-sorting categories, please create a file named 'settings.json' i
                             <TextBlock FontFamily="Consolas" Foreground="#A7F3D0" TextWrapping="Wrap" xml:space="preserve">[
   {
     "name": "Keep",
-    "icon": "fa-solid fa-check",
     "targetFolder": "Keep"
+  },
+  {
+    "name": "Review",
+    "targetFolder": "Review"
   }
 ]</TextBlock>
                         </Border>
